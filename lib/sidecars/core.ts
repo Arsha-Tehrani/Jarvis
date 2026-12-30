@@ -230,7 +230,9 @@ export class SidecarProcess {
     return false;
   }
 
-  // SIGTERM, wait briefly, SIGKILL if it hasn't exited.
+  // SIGTERM, wait briefly, SIGKILL if it hasn't exited. The timers stay ref'd
+  // on purpose: unref'd, an otherwise idle process could exit before SIGKILL
+  // fires and leave the sidecar orphaned.
   async stop(): Promise<void> {
     if (!this.isAlive()) return;
     this.stopRequested = true;
@@ -243,7 +245,6 @@ export class SidecarProcess {
           if (!this.exited) child.kill("SIGKILL");
           resolve();
         }, timeout);
-        timer.unref?.();
         child.once("exit", () => {
           clearTimeout(timer);
           resolve();
@@ -252,7 +253,7 @@ export class SidecarProcess {
     } else if (this.adoptedPid != null) {
       try {
         this.deps.killPid(this.adoptedPid, "SIGTERM");
-        await new Promise((r) => setTimeout(r, timeout).unref?.());
+        await new Promise((r) => setTimeout(r, timeout));
         if (this.isAlive()) this.deps.killPid(this.adoptedPid, "SIGKILL");
       } catch {
         /* already gone */
